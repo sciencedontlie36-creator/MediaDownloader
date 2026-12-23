@@ -1,18 +1,30 @@
 name: Build MediaDownloader APK
+
 on:
   push:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+
     steps:
       - uses: actions/checkout@v4
 
       - name: Extract Android project
         run: unzip -oq MediaDownloader_v1_Source.zip -d extracted
+
+      - name: Correct Java source errors
+        run: |
+          FILE="extracted/MediaDownloader/app/src/main/java/com/local/mediadownloader/MainActivity.java"
+          sed -i 's/volatile Process /volatile java.lang.Process /g' "$FILE"
+          sed -i 's/Process p=/java.lang.Process p=/g' "$FILE"
+          sed -i 's/UpdateChannel.STABLE/UpdateChannel._STABLE/g' "$FILE"
+          grep -nE 'ffmpegProcess|UpdateChannel' "$FILE"
 
       - uses: actions/setup-java@v4
         with:
