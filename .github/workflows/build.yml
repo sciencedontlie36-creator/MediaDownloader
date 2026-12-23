@@ -1,0 +1,51 @@
+name: Build MediaDownloader APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract Android project
+        run: unzip -oq MediaDownloader_v1_Source.zip -d extracted
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Verify Android SDK
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          java -version
+          gradle --version
+
+      - name: Run smoke tests
+        working-directory: extracted/MediaDownloader
+        run: |
+          mkdir -p /tmp/mediadownloader-test
+          javac -d /tmp/mediadownloader-test app/src/main/java/com/local/mediadownloader/MediaSpec.java tests/MediaSpecTest.java
+          java -cp /tmp/mediadownloader-test com.local.mediadownloader.MediaSpecTest
+
+      - name: Compile APK
+        working-directory: extracted/MediaDownloader
+        run: gradle --no-daemon assembleDebug
+
+      - name: Verify APK signature
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose extracted/MediaDownloader/app/build/outputs/apk/debug/app-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MediaDownloader-APK
+          path: extracted/MediaDownloader/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
