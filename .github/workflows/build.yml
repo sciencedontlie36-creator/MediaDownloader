@@ -1,30 +1,16 @@
 name: Build MediaDownloader APK
-
-on:
-  push:
-  workflow_dispatch:
-
+on: [push, workflow_dispatch]
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract Android project
-        run: unzip -oq MediaDownloader_v1_Source.zip -d extracted
-
-      - name: Correct Java source errors
-        run: |
-          FILE="extracted/MediaDownloader/app/src/main/java/com/local/mediadownloader/MainActivity.java"
-          sed -i 's/volatile Process /volatile java.lang.Process /g' "$FILE"
-          sed -i 's/Process p=/java.lang.Process p=/g' "$FILE"
-          sed -i 's/UpdateChannel.STABLE/UpdateChannel._STABLE/g' "$FILE"
-          grep -nE 'ffmpegProcess|UpdateChannel' "$FILE"
+      - name: Extract v1.1
+        run: unzip -oq MediaDownloader_v1_1_Source.zip -d extracted
 
       - uses: actions/setup-java@v4
         with:
@@ -35,29 +21,27 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Verify Android SDK
+      - name: Smoke tests and APK build
+        working-directory: extracted/MediaDownloader
         run: |
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
-          java -version
-          gradle --version
+          grep -F "versionName '1.1'" app/build.gradle
+          mkdir -p /tmp/media-test
+          javac -d /tmp/media-test app/src/main/java/com/local/mediadownloader/MediaSpec.java tests/MediaSpecTest.java
+          java -cp /tmp/media-test com.local.mediadownloader.MediaSpecTest
+          gradle --no-daemon assembleDebug
 
-      - name: Run smoke tests
-        working-directory: extracted/MediaDownloader
+      - name: Verify APK and native engines
         run: |
-          mkdir -p /tmp/mediadownloader-test
-          javac -d /tmp/mediadownloader-test app/src/main/java/com/local/mediadownloader/MediaSpec.java tests/MediaSpecTest.java
-          java -cp /tmp/mediadownloader-test com.local.mediadownloader.MediaSpecTest
-
-      - name: Compile APK
-        working-directory: extracted/MediaDownloader
-        run: gradle --no-daemon assembleDebug
-
-      - name: Verify APK signature
-        run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose extracted/MediaDownloader/app/build/outputs/apk/debug/app-debug.apk
+          APK=extracted/MediaDownloader/app/build/outputs/apk/debug/app-debug.apk
+          unzip -Z1 "$APK" > /tmp/apk-list
+          grep -Fx lib/arm64-v8a/libqjs.so /tmp/apk-list
+          grep -Fx lib/arm64-v8a/libpython.so /tmp/apk-list
+          grep -Fx lib/arm64-v8a/libffmpeg.so /tmp/apk-list
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MediaDownloader-APK
+          name: MediaDownloader-v1.1-APK
           path: extracted/MediaDownloader/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
